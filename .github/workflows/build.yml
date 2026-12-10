@@ -91,8 +91,8 @@ jobs:
       - name: Generate Fastgram configuration
         env:
           FASTGRAM_BUNDLE_ID: org.fastgram.trollstore
-          FASTGRAM_API_ID: "8"
-          FASTGRAM_API_HASH: "7245de8e747a0d6fbe11f7cc14fcc0bb"
+          FASTGRAM_API_ID: "94575"
+          FASTGRAM_API_HASH: "a3406de8d171bb422bb6ddf3bbd800e2"
           FASTGRAM_TEAM_ID: "C67CF9S4VU"
           FASTGRAM_IS_INTERNAL_BUILD: "true"
           FASTGRAM_IS_APPSTORE_BUILD: "false"
