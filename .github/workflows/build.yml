@@ -102,19 +102,44 @@ jobs:
           python3 build-system/Make/GenerateFastgramConfiguration.py
           python3 -c 'import json; d=json.load(open("build-system/fastgram-local-configuration.json")); print("bundle_id=%s team_id=%s api_id=%s" % (d["bundle_id"], d["team_id"], d["api_id"]))'
 
-      - name: Patch Make.py to disable provisioning profiles on device builds
+      - name: Patch rules_apple for unsigned device build
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          p = 'build-system/Make/Make.py'
-          s = open(p).read()
-          old = "if arguments.configuration in ('debug_sim_arm64', 'release_sim_arm64'):"
-          new = "if arguments.configuration in ('debug_sim_arm64', 'release_sim_arm64', 'release_arm64', 'debug_arm64'):"
-          assert s.count(old) == 1, 'expected condition not found exactly once in Make.py'
-          s = s.replace(old, new, 1)
-          open(p, 'w').write(s)
-          print('patched:', new)
+          import hashlib
+          # This is the same pinned rules_apple revision validated by AyuGram CI.
+          p = 'build-system/bazel-rules/rules_apple/apple/internal/ios_rules.bzl'
+          raw = open(p, 'rb').read()
+          expected = 'b6776b1c10a2c965f01259dd95ebe1b045afc5e22b3446b8ae81d44f11c3a7da'
+          actual = hashlib.sha256(raw).hexdigest()
+          assert actual == expected, 'unexpected ios_rules.bzl revision: ' + actual
+          s = raw.decode('utf-8')
+          guard = ('    if platform_prerequisites.platform.is_device:\n'
+                   '        processor_partials.append(\n'
+                   '            partials.provisioning_profile_partial(')
+          assert s.count(guard) == 6, 'unexpected profile guard count: %d' % s.count(guard)
+          patched = s.replace(guard, guard.replace(
+              'platform.is_device:',
+              'platform.is_device and "disable_legacy_signing" not in features:'))
+          open(p, 'w', encoding='utf-8').write(patched)
+          print('patched rules_apple profile guard in 6 places')
           PY
+          # Make.py's --bazelArguments is parsed but unused; .bazelrc applies to
+          # both project generation and the full Bazel build. disable_legacy_signing
+          # is supported by this pinned rules_apple submodule.
+          cat >> .bazelrc <<'EOF'
+
+          # Temporary Fastgram unsigned CI settings
+          build --action_env=PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+          build --//Telegram:disableProvisioningProfiles=true
+          build --features=disable_legacy_signing
+          build --jobs=2
+          build --worker_max_instances=SwiftCompile=1
+          build --experimental_ui_max_stdouterr_bytes=-1
+          build --@build_bazel_rules_swift//swift:copt=-no-warnings-as-errors
+          EOF
+          echo "===== .bazelrc tail ====="
+          tail -12 .bazelrc
 
       - name: Build unsigned IPA
         run: |
