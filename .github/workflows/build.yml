@@ -154,6 +154,13 @@ jobs:
             --configuration=release_arm64 \
             --outputBuildArtifactsPath="$PWD/build-artifacts"
 
+      - name: Embed sideload entitlements
+        run: |
+          set -euo pipefail
+          IPA="$(find build-artifacts -name '*.ipa' | head -1)"
+          test -n "$IPA" || { echo "::error::no IPA produced"; exit 1; }
+          python3 -u ci/embed_entitlements.py "$IPA" C67CF9S4VU
+
       - name: Save Bazel cache
         if: ${{ always() }}
         continue-on-error: true
