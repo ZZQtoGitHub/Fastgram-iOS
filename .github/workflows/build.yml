@@ -102,6 +102,20 @@ jobs:
           python3 build-system/Make/GenerateFastgramConfiguration.py
           python3 -c 'import json; d=json.load(open("build-system/fastgram-local-configuration.json")); print("bundle_id=%s team_id=%s api_id=%s" % (d["bundle_id"], d["team_id"], d["api_id"]))'
 
+      - name: Patch Make.py to disable provisioning profiles on device builds
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          p = 'build-system/Make/Make.py'
+          s = open(p).read()
+          old = "if arguments.configuration in ('debug_sim_arm64', 'release_sim_arm64'):"
+          new = "if arguments.configuration in ('debug_sim_arm64', 'release_sim_arm64', 'release_arm64', 'debug_arm64'):"
+          assert s.count(old) == 1, 'expected condition not found exactly once in Make.py'
+          s = s.replace(old, new, 1)
+          open(p, 'w').write(s)
+          print('patched:', new)
+          PY
+
       - name: Build unsigned IPA
         run: |
           set -euo pipefail
@@ -111,7 +125,6 @@ jobs:
             build \
             --configurationPath=build-system/fastgram-local-configuration.json \
             --xcodeManagedCodesigning \
-            --disableProvisioningProfiles \
             --buildNumber="${GITHUB_RUN_NUMBER}" \
             --configuration=release_arm64 \
             --outputBuildArtifactsPath="$PWD/build-artifacts"
