@@ -110,7 +110,8 @@ jobs:
             --cacheDir="$HOME/telegram-bazel-cache" \
             build \
             --configurationPath=build-system/fastgram-local-configuration.json \
-            --codesigningInformationPath=build-system/fake-codesigning \
+            --xcodeManagedCodesigning \
+            --disableProvisioningProfiles \
             --buildNumber="${GITHUB_RUN_NUMBER}" \
             --configuration=release_arm64 \
             --outputBuildArtifactsPath="$PWD/build-artifacts"
