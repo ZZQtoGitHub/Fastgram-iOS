@@ -90,7 +90,7 @@ jobs:
 
       - name: Generate Fastgram configuration
         env:
-          FASTGRAM_BUNDLE_ID: ph.telegra.Telegraph
+          FASTGRAM_BUNDLE_ID: org.fastgram.trollstore
           FASTGRAM_API_ID: "8"
           FASTGRAM_API_HASH: "7245de8e747a0d6fbe11f7cc14fcc0bb"
           FASTGRAM_TEAM_ID: "C67CF9S4VU"
