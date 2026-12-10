@@ -1,0 +1,137 @@
+name: Build Fastgram IPA (TrollStore)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: fastgram-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Fastgram unsigned IPA
+    runs-on: xcode-27
+    timeout-minutes: 360
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout source with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Select the Xcode pinned in versions.json
+        run: |
+          set -euo pipefail
+          XCODE_VERSION="$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')"
+          DEVELOPER_DIR="/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
+          if [[ ! -d "$DEVELOPER_DIR" ]]; then
+            echo "::error::Required Xcode ${XCODE_VERSION} is not installed on this runner."
+            find /Applications -maxdepth 1 -name 'Xcode*.app' -print
+            exit 1
+          fi
+          sudo xcode-select --switch "$DEVELOPER_DIR"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          df -h .
+
+      - name: Free disk space
+        run: |
+          set -uo pipefail
+          df -h /
+          KEEP="$(cd "${DEVELOPER_DIR%/Contents/Developer}" && pwd -P)"
+          for app in /Applications/Xcode*.app; do
+            if [[ ! -L "$app" && "$(cd "$app" && pwd -P)" != "$KEEP" ]]; then
+              sudo rm -rf "$app" &
+            fi
+          done
+          xcrun simctl shutdown all 2>/dev/null || true
+          xcrun simctl delete all 2>/dev/null || true
+          xcrun simctl runtime delete all 2>/dev/null || true
+          sudo rm -rf ~/Library/Android /usr/local/share/dotnet ~/.dotnet ~/Library/Developer/CoreSimulator/Caches &
+          wait || true
+          df -h /
+
+      - name: Install the Metal toolchain
+        run: |
+          set -euo pipefail
+          if ! xcrun metal --version >/dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          for attempt in $(seq 1 60); do
+            if xcrun metal --version; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::The Metal toolchain did not become available"
+          exit 1
+
+      - name: Restore Bazel cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/telegram-bazel-cache
+          key: bazel-fastgram-${{ github.run_id }}
+          restore-keys: |
+            bazel-fastgram-
+
+      - name: Generate Fastgram configuration
+        env:
+          FASTGRAM_BUNDLE_ID: ph.telegra.Telegraph
+          FASTGRAM_API_ID: "8"
+          FASTGRAM_API_HASH: "7245de8e747a0d6fbe11f7cc14fcc0bb"
+          FASTGRAM_TEAM_ID: "C67CF9S4VU"
+          FASTGRAM_IS_INTERNAL_BUILD: "true"
+          FASTGRAM_IS_APPSTORE_BUILD: "false"
+          FASTGRAM_URL_SCHEME: "fastgram"
+        run: |
+          set -euo pipefail
+          python3 build-system/Make/GenerateFastgramConfiguration.py
+          python3 -c 'import json; d=json.load(open("build-system/fastgram-local-configuration.json")); print("bundle_id=%s team_id=%s api_id=%s" % (d["bundle_id"], d["team_id"], d["api_id"]))'
+
+      - name: Build unsigned IPA
+        run: |
+          set -euo pipefail
+          mkdir -p build-artifacts
+          python3 -u build-system/Make/Make.py \
+            --cacheDir="$HOME/telegram-bazel-cache" \
+            build \
+            --configurationPath=build-system/fastgram-local-configuration.json \
+            --codesigningInformationPath=build-system/fake-codesigning \
+            --buildNumber="${GITHUB_RUN_NUMBER}" \
+            --configuration=release_arm64 \
+            --outputBuildArtifactsPath="$PWD/build-artifacts"
+
+      - name: Save Bazel cache
+        if: ${{ always() }}
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ~/telegram-bazel-cache
+          key: bazel-fastgram-${{ github.run_id }}
+
+      - name: Upload IPA
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Fastgram-IPA
+          path: build-artifacts/*.ipa
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Remove generated credential files
+        if: ${{ always() }}
+        run: rm -f build-system/fastgram-local-configuration.json
